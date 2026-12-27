@@ -1,0 +1,2 @@
+-keepattributes *Annotation*
+-keep class com.itsl3.mobile.core.** { *; }
