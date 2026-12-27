@@ -57,7 +57,7 @@ fun HomePage(vm: MainViewModel, onNavigateTab: (Int) -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
-                            painter = painterResource(R.mipmap.ic_launcher),
+                            painter = painterResource(R.drawable.ic_launcher_art),
                             contentDescription = null,
                             modifier = Modifier.size(28.dp),
                         )

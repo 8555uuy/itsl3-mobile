@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                                 Image(
-                                    painter = painterResource(R.mipmap.ic_launcher),
+                                    painter = painterResource(R.drawable.ic_launcher_art),
                                     contentDescription = null,
                                     modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)),
                                 )
@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.height(2.dp))
                             }
                             Spacer(Modifier.weight(1f))
-                            Text("v0.1.1", fontSize = 9.sp, color = ItsL3.mutedText)
+                            Text("v0.1.2", fontSize = 9.sp, color = ItsL3.mutedText)
                         }
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             when (tab) {

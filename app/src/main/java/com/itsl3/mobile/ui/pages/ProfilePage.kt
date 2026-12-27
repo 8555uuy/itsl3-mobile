@@ -142,12 +142,12 @@ fun ProfilePage(vm: MainViewModel) {
 
                 ItsL3Card(Modifier.fillMaxWidth(), padding = 12.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(painter = painterResource(R.mipmap.ic_launcher), contentDescription = null, modifier = Modifier.size(34.dp))
+                        Image(painter = painterResource(R.drawable.ic_launcher_art), contentDescription = null, modifier = Modifier.size(34.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("itsl3", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ItsL3.text)
-                                TagChip("v0.1.1")
+                                TagChip("v0.1.2")
                                 TagChip("arm64-v8a")
                                 TagChip("GPL-3.0")
                             }

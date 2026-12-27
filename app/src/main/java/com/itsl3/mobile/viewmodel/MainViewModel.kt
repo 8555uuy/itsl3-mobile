@@ -127,8 +127,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val instanceVersionsOk: StateFlow<Set<String>> = _instanceVersionsOk.asStateFlow()
 
     init {
-        refreshAll()
-        loadManifestQuietly()
+        runCatching { refreshAll() }.onFailure { android.util.Log.e("ItsL3", "init refresh failed", it) }
+        runCatching { loadManifestQuietly() }.onFailure { android.util.Log.e("ItsL3", "manifest load failed", it) }
     }
 
     fun refreshAll() {
