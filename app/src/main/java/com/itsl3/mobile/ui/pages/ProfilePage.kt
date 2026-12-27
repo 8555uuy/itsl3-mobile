@@ -3,24 +3,30 @@ package com.itsl3.mobile.ui.pages
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.itsl3.mobile.R
 import com.itsl3.mobile.core.account.AccountType
 import com.itsl3.mobile.core.touch.TouchPresets
 import com.itsl3.mobile.touch.TouchLayoutPreviewDialog
-import com.itsl3.mobile.ui.PageHeader
-import com.itsl3.mobile.ui.TagChip
+import com.itsl3.mobile.ui.*
 import com.itsl3.mobile.viewmodel.MainViewModel
 
 @Composable
@@ -44,140 +50,137 @@ fun ProfilePage(vm: MainViewModel) {
         uri?.let { vm.reviewPluginPack(it) }
     }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { PageHeader("我的与设置", "账号管理 · 默认启动参数 · 插件预留与许可") }
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("我的与设置", "账号管理 · 默认启动参数 · 插件接口与许可")
+        Row(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // 左列：账号 + 分享码
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ItsL3Card(Modifier.fillMaxWidth(), padding = 12.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("游戏账号", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ItsL3.text)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ItsL3TextField(value = newName, onValueChange = { newName = it }, placeholder = "离线用户名（英文/数字/_）", modifier = Modifier.weight(1f))
+                            ItsL3Button("添加", onClick = { vm.addOfflineAccount(newName); newName = "" }, height = 36.dp)
+                        }
+                        ItsL3Button("微软账号登录（设备码 OAuth）", onClick = { showMsDialog = true }, kind = ItsL3ButtonKind.Secondary, height = 34.dp, modifier = Modifier.fillMaxWidth())
+                        accounts.forEach { acc ->
+                            Row(
+                                Modifier.fillMaxWidth().background(if (current?.id == acc.id) ItsL3.accentSoft else ItsL3.surfaceAlt, RoundedCornerShape(8.dp))
+                                    .clickable { vm.selectAccount(acc.id) }.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(8.dp).background(if (current?.id == acc.id) ItsL3.accent else ItsL3.mutedText, CircleShape))
+                                Spacer(Modifier.width(9.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(acc.username, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = ItsL3.text)
+                                    Text(if (acc.type == AccountType.OFFLINE) "离线模式" else "Microsoft 正版", fontSize = 10.sp, color = ItsL3.mutedText)
+                                }
+                                if (accounts.size > 1 || current?.id != acc.id) {
+                                    Text("移除", color = ItsL3.danger, fontSize = 11.sp, modifier = Modifier.clickable { vm.removeAccount(acc.id) }.padding(4.dp))
+                                }
+                            }
+                        }
+                        if (accounts.isEmpty()) Text("尚未添加账号，首次启动游戏会自动创建离线 Steve。", fontSize = 11.sp, color = ItsL3.mutedText)
+                    }
+                }
 
-        // 账号
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("游戏账号", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Row {
-                        OutlinedTextField(
-                            value = newName, onValueChange = { newName = it }, modifier = Modifier.weight(1f),
-                            label = { Text("离线用户名（英文/数字/_）") }, singleLine = true,
+                ItsL3Card(Modifier.fillMaxWidth(), padding = 12.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("分享码导入（与电脑版互通）", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ItsL3.text)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ItsL3TextField(value = shareInput, onValueChange = { shareInput = it }, placeholder = "ITSL3-XXXX-...", modifier = Modifier.weight(1f))
+                            ItsL3Button("导入实例", onClick = { vm.importShareCode(shareInput.trim()); shareInput = "" }, enabled = shareInput.startsWith("ITSL3-"), height = 36.dp)
+                        }
+                    }
+                }
+            }
+
+            // 右列：默认偏好 + 插件审查 + 关于
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ItsL3Card(Modifier.fillMaxWidth(), padding = 12.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("新建实例默认值", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ItsL3.text)
+                        Text("默认内存：$ramDefault MB", fontSize = 12.sp, color = ItsL3.secondaryText)
+                        Slider(
+                            value = ramDefault.toFloat(),
+                            onValueChange = { ramDefault = ((it.toInt() / 256) * 256).coerceIn(1024, 8192); vm.settings.defaultRamMb = ramDefault },
+                            valueRange = 1024f..8192f,
+                            colors = SliderDefaults.colors(thumbColor = ItsL3.accent, activeTrackColor = ItsL3.accent, inactiveTrackColor = ItsL3.hover),
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Button(onClick = { vm.addOfflineAccount(newName); newName = "" }, modifier = Modifier.align(Alignment.CenterVertically)) { Text("添加") }
-                    }
-                    OutlinedButton(onClick = { showMsDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("微软账号登录（设备码 OAuth）") }
-
-                    accounts.forEach { acc ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = current?.id == acc.id, onClick = { vm.selectAccount(acc.id) })
-                            Column(Modifier.weight(1f)) {
-                                Text(acc.username, fontWeight = FontWeight.Medium)
-                                Text(if (acc.type == AccountType.OFFLINE) "离线模式" else "Microsoft 正版", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (accounts.size > 1 || current?.id != acc.id) {
-                                TextButton(onClick = { vm.removeAccount(acc.id) }) { Text("移除", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TouchPresets.all().forEach { tp ->
+                                ItsL3Chip(tp.name, selected = defaultTouch == tp.id, onClick = { defaultTouch = tp.id; vm.settings.touchPresetId = tp.id })
                             }
                         }
+                        ItsL3Button("自定义并预览触控按键布局…", onClick = { showTouchEditor = true }, kind = ItsL3ButtonKind.Secondary, height = 32.dp, modifier = Modifier.fillMaxWidth())
                     }
-                    if (accounts.isEmpty()) Text("尚未添加账号。首次启动游戏会自动创建离线 Steve，也可手动添加。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-        }
 
-        // 默认偏好
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("新建实例默认值", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("默认内存：$ramDefault MB", fontSize = 13.sp)
-                    Slider(value = ramDefault.toFloat(), onValueChange = { ramDefault = ((it.toInt() / 256) * 256).coerceIn(1024, 8192); vm.settings.defaultRamMb = ramDefault }, valueRange = 1024f..8192f)
-                    Text("默认触控方案", fontSize = 13.sp)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TouchPresets.all().forEach { tp ->
-                            FilterChip(selected = defaultTouch == tp.id, onClick = { defaultTouch = tp.id; vm.settings.touchPresetId = tp.id }, label = { Text(tp.name, fontSize = 11.sp) })
+                ItsL3Card(Modifier.fillMaxWidth(), padding = 12.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("插件接口（权限收敛审查）", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ItsL3.text)
+                        Text("沿用电脑版 .itslpack 清单规范，屏蔽子进程与全盘文件权限；插件沙箱运行时在下一阶段开放。", fontSize = 11.sp, color = ItsL3.secondaryText)
+                        ItsL3Button("选择 .itslpack 预览权限审查", onClick = { pluginLauncher.launch(arrayOf("*/*")) }, kind = ItsL3ButtonKind.Secondary, height = 32.dp)
+                        pluginReview?.let { r ->
+                            HorizontalDivider(color = ItsL3.border)
+                            Text("${r.info.name} v${r.info.version}（${r.info.id}）", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ItsL3.text)
+                            Text("允许 ${r.review.granted.size} 项 · 拦截 ${r.review.rejected.size} 项", fontSize = 11.sp, color = ItsL3.accentText)
+                            r.review.rejected.entries.take(4).forEach { (p, why) -> Text("✕ $p — $why", fontSize = 10.sp, color = ItsL3.danger) }
+                            ItsL3Button("收起结果", onClick = { vm.clearPluginReview() }, kind = ItsL3ButtonKind.Ghost, height = 26.dp)
                         }
                     }
-                    OutlinedButton(onClick = { showTouchEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("自定义并预览触控按键布局…") }
                 }
-            }
-        }
 
-        // 分享码
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("分享码导入（跨设备互通）", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("粘贴朋友发来的 ITSL3- 开头分享码，一键按相同版本、加载器、内存与触控预设建实例。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(value = shareInput, onValueChange = { shareInput = it }, label = { Text("ITSL3-XXXX-...") }, modifier = Modifier.fillMaxWidth())
-                    Button(onClick = { vm.importShareCode(shareInput.trim()); shareInput = "" }, enabled = shareInput.startsWith("ITSL3-"), modifier = Modifier.fillMaxWidth()) { Text("导入并创建实例") }
-                }
-            }
-        }
-
-        // 插件预留桥
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("插件接口（预留 · 权限收敛审查）", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("手机版沿用电脑版 .itslpack 清单规范，但屏蔽子进程调用与全盘文件读写。第二阶段将接入 QuickJS 沙箱运行时。现在可预览权限审查结果：", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { pluginLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("选择 .itslpack 进行权限审查") }
-                    pluginReview?.let { r ->
-                        HorizontalDivider()
-                        Text("${r.info.name} v${r.info.version}（${r.info.id}）", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        if (r.info.description.isNotBlank()) Text(r.info.description, fontSize = 12.sp)
-                        Text("允许权限（${r.review.granted.size}）：", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                        r.review.granted.forEach { Text("✓ $it", fontSize = 12.sp) }
-                        if (r.review.rejected.isNotEmpty()) {
-                            Text("已拦截权限（${r.review.rejected.size}）：", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                            r.review.rejected.forEach { (p, why) -> Text("✕ $p — $why", fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
+                ItsL3Card(Modifier.fillMaxWidth(), padding = 12.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(painter = painterResource(R.mipmap.ic_launcher), contentDescription = null, modifier = Modifier.size(34.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("itsl3", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ItsL3.text)
+                                TagChip("v0.1.1")
+                                TagChip("arm64-v8a")
+                                TagChip("GPL-3.0")
+                            }
+                            Text("itsl3 官方开源启动器 · 与电脑版同一品牌与账号体系", fontSize = 11.sp, color = ItsL3.secondaryText)
+                            Text("运行底座致谢：Zalith Launcher 2 / PojavLauncher / MobileGlues / GL4ES / OpenJDK", fontSize = 10.sp, color = ItsL3.mutedText)
                         }
-                        TextButton(onClick = { vm.clearPluginReview() }) { Text("收起结果", fontSize = 12.sp) }
                     }
-                }
-            }
-        }
-
-        // 关于与许可
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("关于 itsl3 手机版", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TagChip("0.1.0")
-                        TagChip("arm64-v8a")
-                        TagChip("GPL-3.0")
-                    }
-                    Text("itsl3 官方独立实现的开源 Minecraft 启动器，非 Mojang / Microsoft 官方产品。界面采用 Kotlin + Jetpack Compose 原生触屏设计；Java 游戏进程运行于内嵌 OpenJDK 与补丁 LWJGL。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("运行底座与原生图形转译桥致谢：Zalith Launcher 2、PojavLauncher、MobileGlues、GL4ES / NG-GL4ES、OpenJDK（详见 THIRD_PARTY_NOTICES.md）。", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
     }
 
     if (showMsDialog) {
-        AlertDialog(
-            onDismissRequest = { showMsDialog = false; if (!msLoggingIn) vm.cancelMicrosoftUi() },
-            title = { Text("微软设备码登录") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("不内置第三方 clientId，请填入你在 Azure 注册的公共客户端 ID（需开启“允许公共客户端流”），或自填测试客户端。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(value = clientId, onValueChange = { clientId = it }, label = { Text("OAuth Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Dialog(onDismissRequest = { showMsDialog = false; if (!msLoggingIn) vm.cancelMicrosoftUi() }) {
+            ItsL3DialogSurface(title = "微软设备码登录", onClose = { showMsDialog = false }) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("不内置第三方 clientId，请填入你在 Azure 注册的公共客户端 ID（开启“允许公共客户端流”）。", fontSize = 12.sp, color = ItsL3.secondaryText)
+                    ItsL3TextField(value = clientId, onValueChange = { clientId = it }, label = "OAuth Client ID", modifier = Modifier.fillMaxWidth())
                     deviceCode?.let { dc ->
-                        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("请在浏览器打开：${dc.verificationUri}", fontSize = 12.sp)
-                                Text("输入代码：${dc.userCode}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { vm.copyText("code", dc.userCode) }) { Text("复制代码", fontSize = 12.sp) }
-                                    OutlinedButton(onClick = {
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(dc.verificationUri))) }
-                                    }) { Text("打开浏览器", fontSize = 12.sp) }
-                                }
+                        Column(Modifier.fillMaxWidth().background(ItsL3.field, RoundedCornerShape(8.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("浏览器打开：${dc.verificationUri}", fontSize = 12.sp, color = ItsL3.secondaryText)
+                            Text("代码：${dc.userCode}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = ItsL3.accentText)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ItsL3Button("复制代码", onClick = { vm.copyText("code", dc.userCode) }, height = 32.dp)
+                                ItsL3Button("打开浏览器", onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(dc.verificationUri))) } }, kind = ItsL3ButtonKind.Secondary, height = 32.dp)
                             }
                         }
                     }
-                    if (msLoggingIn && deviceCode == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (msLoggingIn && deviceCode != null) Text("正在轮询等待你完成授权…", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    if (msLoggingIn) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ItsL3.accent, trackColor = ItsL3.field)
+                    ItsL3Button(if (msLoggingIn) "登录中…" else "开始登录", onClick = { vm.startMicrosoftLogin(clientId) }, enabled = !msLoggingIn, height = 36.dp)
                 }
-            },
-            confirmButton = { Button(onClick = { vm.startMicrosoftLogin(clientId) }, enabled = !msLoggingIn) { Text(if (msLoggingIn) "登录中…" else "开始登录") } },
-            dismissButton = { TextButton(onClick = { showMsDialog = false }) { Text("关闭窗口") } },
-        )
+            }
+        }
     }
 
     if (showTouchEditor) {
