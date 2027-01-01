@@ -86,12 +86,12 @@ fun HomePage(vm: MainViewModel, onNavigateTab: (Int) -> Unit) {
                     } else {
                         Text(inst.name, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = ItsL3.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TagChip("MC ${inst.mcVersion.ifBlank { inst.versionId }}", ItsL3.accentSoft)
+                            TagChip("MC ${inst.gameVersion.ifBlank { inst.id }}", ItsL3.accentSoft)
                             TagChip(if (inst.loader == "fabric") "Fabric ${inst.loaderVersion}" else "原版 Vanilla")
-                            TagChip("${inst.ramMb} MB")
+                            TagChip("${inst.memoryMb} MB")
                             TagChip(TouchPresets.byId(inst.touchPresetId).name)
                         }
-                        val reqJava = runCatching { JavaRuntimeRule.requiredJavaMajor(inst.mcVersion.ifBlank { inst.versionId }) }.getOrDefault(17)
+                        val reqJava = runCatching { JavaRuntimeRule.requiredJavaMajor(inst.gameVersion.ifBlank { inst.id }) }.getOrDefault(17)
                         val jreReady = reqJava in installedJava
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(7.dp).background(if (jreReady) ItsL3.success else ItsL3.warning, CircleShape))
@@ -124,24 +124,25 @@ fun HomePage(vm: MainViewModel, onNavigateTab: (Int) -> Unit) {
                         Modifier.size(36.dp).background(ItsL3.accentSoft, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text((account?.username?.take(1) ?: "S").uppercase(), color = ItsL3.accentText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text((account?.name?.take(1) ?: "S").uppercase(), color = ItsL3.accentText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(account?.username ?: "尚未登录", color = ItsL3.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(account?.name ?: "尚未登录", color = ItsL3.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Text(
-                            if (account == null) "首次启动自动创建离线 Steve" else if (account!!.type.name == "MICROSOFT") "微软正版账号" else "离线账号 · 免登录",
+                            if (account == null) "首次启动自动创建离线 Steve" else if (account!!.type.lowercase() == "microsoft") "微软正版账号" else "离线账号 · 免登录",
                             fontSize = 11.sp, color = ItsL3.mutedText,
                         )
                     }
-                    ItsL3Button("账号", onClick = { onNavigateTab(4) }, kind = ItsL3ButtonKind.Secondary, height = 30.dp)
+                    ItsL3Button("账号", onClick = { onNavigateTab(5) }, kind = ItsL3ButtonKind.Secondary, height = 30.dp)
                 }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickTile("新建实例", "原版 / Fabric", Icons.Default.AddBox, Modifier.weight(1f)) { onNavigateTab(1) }
                 QuickTile("Mod 资源", "Modrinth 搜索", Icons.Default.Extension, Modifier.weight(1f)) { onNavigateTab(2) }
-                QuickTile("Java 环境", "JRE 8/17/21", Icons.Default.Memory, Modifier.weight(1f)) { onNavigateTab(3) }
+                QuickTile("联机大厅", "陶瓦组网开黑", Icons.Default.Group, Modifier.weight(1f)) { onNavigateTab(3) }
+                QuickTile("Java 环境", "JRE 8/17/21", Icons.Default.Memory, Modifier.weight(1f)) { onNavigateTab(4) }
             }
 
             val c = crash

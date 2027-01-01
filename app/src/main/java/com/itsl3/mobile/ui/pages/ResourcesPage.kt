@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.itsl3.mobile.core.instance.InstanceConfig
+import com.itsl3.mobile.desktop.InstanceItem
 import com.itsl3.mobile.ui.*
 import com.itsl3.mobile.viewmodel.MainViewModel
 
@@ -73,7 +73,7 @@ private fun ModrinthTab(vm: MainViewModel, mrpackLauncher: androidx.activity.res
     var query by remember { mutableStateOf("") }
     var projectType by remember { mutableStateOf("mod") }
     var targetInstanceId by remember { mutableStateOf(vm.selectedInstance.value?.id) }
-    val target: InstanceConfig? = instances.firstOrNull { it.id == targetInstanceId } ?: instances.firstOrNull()
+    val target: InstanceItem? = instances.firstOrNull { it.id == targetInstanceId } ?: instances.firstOrNull()
 
     LaunchedEffect(projectType) { vm.searchMods(query, projectType) }
 
@@ -96,7 +96,7 @@ private fun ModrinthTab(vm: MainViewModel, mrpackLauncher: androidx.activity.res
                 }
             }
             Spacer(Modifier.width(6.dp))
-            target?.let { Text("MC ${it.mcVersion.ifBlank { it.versionId }} · ${it.loader}（自动装前置）", fontSize = 10.sp, color = ItsL3.mutedText) }
+            target?.let { Text("MC ${it.gameVersion.ifBlank { it.id }} · ${it.loader}（自动装前置）", fontSize = 10.sp, color = ItsL3.mutedText) }
         }
         if (tasks.any { !it.done }) TasksPanel(tasks, vm::clearFinishedTasks)
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = ItsL3.accent)
@@ -109,11 +109,11 @@ private fun ModrinthTab(vm: MainViewModel, mrpackLauncher: androidx.activity.res
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(results, key = { it.projectId }) { p ->
+            items(results, key = { it.id }) { p ->
                 ItsL3Card(Modifier.fillMaxWidth(), padding = 10.dp) {
                     Row(verticalAlignment = Alignment.Top) {
                         AsyncImage(
-                            model = p.iconUrl, contentDescription = p.title,
+                            model = p.icon, contentDescription = p.title,
                             modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(ItsL3.surfaceAlt),
                         )
                         Spacer(Modifier.width(10.dp))
@@ -179,7 +179,7 @@ private fun FabricTab(vm: MainViewModel) {
     var selectedLoader by remember { mutableStateOf("") }
 
     LaunchedEffect(fabricLoaders) {
-        if (fabricLoaders.isNotEmpty()) selectedLoader = fabricLoaders.firstOrNull { it.stable }?.version ?: fabricLoaders.first().version
+        if (fabricLoaders.isNotEmpty()) selectedLoader = fabricLoaders.firstOrNull() ?: ""
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
@@ -200,7 +200,7 @@ private fun FabricTab(vm: MainViewModel) {
                 Text("选择 Loader 版本（共 ${fabricLoaders.size}）", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ItsL3.text)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                     items(fabricLoaders) { lv ->
-                        ItsL3Chip("${lv.version}${if (lv.stable) " · 稳定" else " · 测试"}", selected = selectedLoader == lv.version, onClick = { selectedLoader = lv.version }, modifier = Modifier.fillMaxWidth())
+                        ItsL3Chip(lv, selected = selectedLoader == lv, onClick = { selectedLoader = lv }, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }

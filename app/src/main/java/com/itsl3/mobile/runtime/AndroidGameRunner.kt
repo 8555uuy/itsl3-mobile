@@ -3,15 +3,17 @@ package com.itsl3.mobile.runtime
 import android.content.Context
 import com.itsl3.mobile.AppPaths
 import com.itsl3.mobile.core.account.Account
-import com.itsl3.mobile.core.account.AccountRepository
+import com.itsl3.mobile.core.account.AccountType
 import com.itsl3.mobile.core.download.MinecraftDownloader
 import com.itsl3.mobile.core.download.DownloadSourceMode
 import com.itsl3.mobile.core.instance.InstanceConfig
-import com.itsl3.mobile.core.instance.InstanceManager
 import com.itsl3.mobile.core.launch.JvmLaunchPlan
 import com.itsl3.mobile.core.launch.LaunchPlanBuilder
 import com.itsl3.mobile.core.launch.RendererOption
 import com.itsl3.mobile.core.mojang.VersionSpec
+import com.itsl3.mobile.desktop.DesktopPaths
+import com.itsl3.mobile.desktop.DesktopAccountStore
+import com.itsl3.mobile.desktop.InstanceRepository
 import java.io.File
 
 data class PreparedGame(
@@ -23,14 +25,31 @@ data class PreparedGame(
     val plan: JvmLaunchPlan,
 )
 
+/**
+ * 启动流程：实例与账号直接来自桌面同源层（instance.ini / accounts.json，与电脑版数据完全互通），
+ * 下载与 JRE 复用 core 引擎（写入桌面同一 versions/libraries/assets/runtimes 布局）。
+ */
 class AndroidGameRunner(
     private val context: Context,
     private val transport: OkHttpTransport,
 ) {
-    val mcRoot: File get() = AppPaths.mcRoot(context)
-    val instanceManager = InstanceManager(mcRoot)
-    val accountRepository = AccountRepository(File(mcRoot, "accounts.json"))
+    val desktopPaths = DesktopPaths(context).also { it.migrateLegacyIfNeeded() }
+    val mcRoot: File get() = desktopPaths.dataRoot
+    val instanceRepository = InstanceRepository(desktopPaths)
+    val accountStore = DesktopAccountStore(desktopPaths)
     val jreManager = JreRuntimeManager(context, transport)
+
+    private fun desktopToCoreAccount(a: com.itsl3.mobile.desktop.DesktopAccount): Account = Account(
+        id = a.id,
+        username = a.name,
+        uuid = a.uuid,
+        type = when (a.type.lowercase()) {
+            "microsoft" -> AccountType.MICROSOFT
+            else -> AccountType.OFFLINE
+        },
+        accessToken = a.token,
+        refreshToken = a.refreshToken,
+    )
 
     suspend fun prepare(
         instanceId: String,
@@ -43,18 +62,32 @@ class AndroidGameRunner(
         onProgress(0.03f, "正在释放内置补丁 LWJGL 组件…")
         val bundleRoot = BundledComponents.ensureUnpacked(context)
 
-        val inst = instanceManager.get(instanceId)
+        val item = instanceRepository.get(instanceId)
             ?: throw IllegalStateException("实例 $instanceId 不存在或已被删除")
-        val account = accountRepository.current() ?: AccountRepository.createOffline("Steve").also {
-            accountRepository.save(it, select = true)
-        }
+        val inst = InstanceConfig(
+            id = item.id,
+            name = item.name,
+            versionId = item.id,
+            mcVersion = item.gameVersion,
+            loader = item.loader,
+            loaderVersion = item.loaderVersion,
+            ramMb = item.memoryMb,
+            gcMode = item.gcMode,
+            jvmArgs = item.jvmArgs,
+            isolation = item.isolated,
+            touchPresetId = item.touchPresetId,
+            lastPlayedAt = item.lastPlayedAt,
+            serverAddress = item.serverAddress,
+        )
+        val account = accountStore.current()?.let(::desktopToCoreAccount)
+            ?: AccountRepositoryCompat.createOffline("Steve")
 
         val dl = MinecraftDownloader(mcRoot, transport, sourceMode)
         onProgress(0.06f, "正在检查版本 JSON 与客户端完整性…")
         var spec = dl.loadCachedSpec(inst.versionId)
         val clientReady = spec?.client?.let { File(mcRoot, it.path).isFile } == true
         if (spec == null || !clientReady) {
-            if (inst.loader.equals("fabric", ignoreCase = true) && inst.loaderVersion.isNotBlank() && inst.mcVersion.isNotBlank()) {
+            if (inst.loader in listOf("fabric", "quilt") && inst.loaderVersion.isNotBlank() && inst.mcVersion.isNotBlank()) {
                 val mcEntry = dl.fetchManifest().versions.firstOrNull { it.id == inst.mcVersion }
                 if (mcEntry != null) dl.loadAndResolveSpec(mcEntry)
                 val profile = com.itsl3.mobile.core.loader.FabricSupport(transport).fetchProfile(inst.mcVersion, inst.loaderVersion)
@@ -84,7 +117,7 @@ class AndroidGameRunner(
             onProgress(0.42f + 0.48f * f, msg)
         }
 
-        val gameDir = instanceManager.gameDir(inst).apply { mkdirs() }
+        val gameDir = desktopPaths.instanceRunDir(inst.id).apply { mkdirs() }
         // DNS 配置（避免 Java 在 Android 上解析不到系统 DNS）
         val resolvFile = File(mcRoot, "resolv.conf")
         runCatching {
@@ -121,12 +154,21 @@ class AndroidGameRunner(
             rootDir = mcRoot.absolutePath,
             javaHome = jreDir.absolutePath,
             renderer = renderer,
-            width = width,
-            height = height,
+            width = item.width.takeIf { it > 0 } ?: width,
+            height = item.height.takeIf { it > 0 } ?: height,
             layout = layout,
         )
-        instanceManager.touchLastPlayed(inst.id)
+        instanceRepository.touchLastPlayed(inst.id)
         onProgress(0.95f, "正在初始化原生渲染与 JVM 桥接…")
         return PreparedGame(inst, account, resolvedSpec, gameDir, jreDir, plan)
+    }
+}
+
+/** 离线账号兜底（经桌面规则生成合法离线 UUID） */
+private object AccountRepositoryCompat {
+    fun createOffline(name: String): Account {
+        val md5 = java.security.MessageDigest.getInstance("MD5")
+            .digest(name.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        return Account(id = "offline-$name", username = name, uuid = com.itsl3.mobile.corebridge.ItsL3Core.offlineUuidFromMd5Hex(md5), type = AccountType.OFFLINE)
     }
 }

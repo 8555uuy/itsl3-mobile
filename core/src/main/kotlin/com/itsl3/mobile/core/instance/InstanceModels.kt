@@ -13,6 +13,8 @@ data class InstanceConfig(
     val loader: String = "vanilla",
     val loaderVersion: String = "",
     val ramMb: Int = 3072,
+    val gcMode: String = "auto",
+    val serverAddress: String = "",
     val jvmArgs: String = "",
     val isolation: Boolean = true,
     val icon: String = "grass",

@@ -40,6 +40,7 @@ class LaunchSmokeTest {
         composeRule.waitForIdle()
         println("=== HOME OK ===")
 
+        clickIfExists("联机")
         clickIfExists("运行时")
         clickIfExists("我的")
         clickIfExists("实例")

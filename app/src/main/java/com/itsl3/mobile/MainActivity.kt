@@ -55,8 +55,9 @@ class MainActivity : ComponentActivity() {
                     Quadruple("首页", Icons.Default.Home, 0),
                     Quadruple("实例", Icons.Default.Widgets, 1),
                     Quadruple("资源", Icons.Default.Storefront, 2),
-                    Quadruple("运行时", Icons.Default.Memory, 3),
-                    Quadruple("我的", Icons.Default.Person, 4),
+                    Quadruple("联机", Icons.Default.Group, 3),
+                    Quadruple("运行时", Icons.Default.Memory, 4),
+                    Quadruple("我的", Icons.Default.Person, 5),
                 )
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -111,15 +112,16 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.height(2.dp))
                             }
                             Spacer(Modifier.weight(1f))
-                            Text("v0.1.2", fontSize = 9.sp, color = ItsL3.mutedText)
+                            Text("v0.2.0", fontSize = 9.sp, color = ItsL3.mutedText)
                         }
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             when (tab) {
                                 0 -> HomePage(vm = vm, onNavigateTab = { tab = it })
                                 1 -> InstancesPage(vm = vm)
                                 2 -> ResourcesPage(vm = vm)
-                                3 -> RuntimePage(vm = vm)
-                                4 -> ProfilePage(vm = vm)
+                                3 -> MultiplayerPage(vm = vm)
+                                4 -> RuntimePage(vm = vm)
+                                5 -> ProfilePage(vm = vm)
                             }
                         }
                     }

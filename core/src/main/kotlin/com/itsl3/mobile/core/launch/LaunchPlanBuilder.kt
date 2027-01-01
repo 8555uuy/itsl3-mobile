@@ -73,6 +73,7 @@ object LaunchPlanBuilder {
         cacio17AgentJar: String = layout?.cacioAgentJar ?: "$cacio17Dir/cacio-agent.jar",
         mioWrapperJar: String = layout?.mioWrapperJar ?: "$rootDir/mio/MioLaunchWrapper.jar",
     ): JvmLaunchPlan {
+        val gcMode = instance.gcMode.ifBlank { "auto" }
         val gameDir = if (instance.isolation) "$rootDir/instances/${instance.id}" else rootDir
         val assetsDir = "$rootDir/assets"
         val librariesDir = "$rootDir/libraries"
@@ -243,13 +244,39 @@ object LaunchPlanBuilder {
                 else -> {
                     val resolved = substitute(raw)
                     if (raw.contains("\${classpath}")) hasClasspathToken = true
-                    if (resolved.isNotBlank()) jvmArgs += resolved
+                    if (resolved.isNotBlank() && !(gcMode != "none" && isGcFlag(resolved))) jvmArgs += resolved
                 }
             }
         }
 
         // 4. 用户参数与内存、原生库参数
-        jvmArgs += userCustomArgs.filter { !it.startsWith("-Xmx") && !it.startsWith("-Xms") }
+        jvmArgs += userCustomArgs.filter { !it.startsWith("-Xmx") && !it.startsWith("-Xms") && !(gcMode != "none" && isGcFlag(it)) }
+
+        // 5. GC 策略（与桌面 LaunchCommandBuilder.cpp 完全一致）
+        if (gcMode != "none") {
+            val javaMajor = spec.javaMajorVersion
+            val isG1 = gcMode != "zgc"
+            if (gcMode == "zgc" && javaMajor >= 15) {
+                jvmArgs += listOf("-XX:+UnlockExperimentalVMOptions", "-XX:+UseZGC")
+                if (javaMajor == 21 || javaMajor == 22) jvmArgs += "-XX:+ZGenerational"
+            } else if (isG1 || javaMajor < 15) {
+                jvmArgs += "-XX:+UseG1GC"
+                if (javaMajor >= 9) {
+                    // G1NewSizePercent/G1ReservePercent 属实验性 VM 选项，解锁参数必须先于它们出现
+                    jvmArgs += listOf(
+                        "-XX:+UnlockExperimentalVMOptions",
+                        "-XX:G1NewSizePercent=20", "-XX:G1ReservePercent=20",
+                        "-XX:G1HeapRegionSize=32M", "-XX:MaxGCPauseMillis=50",
+                    )
+                } else if (javaMajor <= 7) {
+                    jvmArgs += "-XX:MaxPermSize=512m"
+                }
+            }
+            if (javaMajor >= 24) jvmArgs += listOf("-XX:+UnlockExperimentalVMOptions", "-XX:+UseCompactObjectHeaders")
+        }
+        // Log4Shell 安全防御参数
+        jvmArgs += "-Dlog4j2.formatMsgNoLookups=true"
+
         jvmArgs += listOf(
             "-Xms${(instance.ramMb / 2).coerceIn(512, instance.ramMb)}M",
             "-Xmx${instance.ramMb}M",
@@ -270,6 +297,10 @@ object LaunchPlanBuilder {
         }
         val programArgs = rawGameArgs.toMutableList()
         if ("--width" !in programArgs) programArgs += listOf("--width", screenW.toString(), "--height", screenH.toString())
+        if (instance.serverAddress.isNotBlank() && "--server" !in programArgs) {
+            // 桌面 Backend::launch：host 与 port 拆分
+            programArgs += listOf("--server", instance.serverAddress.substringBefore(':'), "--port", instance.serverAddress.substringAfter(':', "").ifBlank { "25565" })
+        }
 
         val jniArgs = mutableListOf("$javaHome/bin/java") + jvmArgs + programArgs
 
@@ -431,3 +462,7 @@ internal fun String.splitPreservingQuotes(): List<String> {
     if (sb.isNotEmpty()) out += sb.toString()
     return out
 }
+
+/** 桌面 LaunchCommandBuilder::isGcFlag 同源正则 */
+private val gcFlagRegex = Regex("^-XX:(\\+|-)?(Use\\w*GC|ZGenerational|UseCompactObjectHeaders|G1\\w+Percent|G1\\w+Size|MaxGCPauseMillis|MinHeapFreeRatio|MaxHeapFreeRatio)$")
+internal fun isGcFlag(arg: String): Boolean = gcFlagRegex.matches(arg)

@@ -13,7 +13,7 @@ import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 class OkHttpTransport(
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)

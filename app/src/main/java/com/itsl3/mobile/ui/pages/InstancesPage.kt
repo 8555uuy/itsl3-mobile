@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.itsl3.mobile.core.instance.InstanceConfig
+import com.itsl3.mobile.desktop.InstanceItem
 import com.itsl3.mobile.core.touch.TouchPresets
 import com.itsl3.mobile.touch.TouchLayoutPreviewDialog
 import com.itsl3.mobile.ui.*
@@ -37,9 +37,9 @@ fun InstancesPage(vm: MainViewModel) {
     val tasks by vm.tasks.collectAsState()
 
     var showCreate by remember { mutableStateOf(false) }
-    var detailFor by remember { mutableStateOf<InstanceConfig?>(null) }
+    var detailFor by remember { mutableStateOf<InstanceItem?>(null) }
     var shareTextDialog by remember { mutableStateOf<String?>(null) }
-    var deleteConfirm by remember { mutableStateOf<InstanceConfig?>(null) }
+    var deleteConfirm by remember { mutableStateOf<InstanceItem?>(null) }
 
     val mrpackLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.importMrpack(it) }
@@ -80,14 +80,14 @@ fun InstancesPage(vm: MainViewModel) {
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(inst.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ItsL3.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("MC ${inst.mcVersion.ifBlank { inst.versionId }} · ${if (inst.loader == "fabric") "Fabric" else "原版"}", fontSize = 11.sp, color = ItsL3.mutedText, maxLines = 1)
+                                Text("MC ${inst.gameVersion.ifBlank { inst.id }} · ${if (inst.loader == "fabric") "Fabric" else "原版"}", fontSize = 11.sp, color = ItsL3.mutedText, maxLines = 1)
                             }
                             ItsL3Button("详情", onClick = { detailFor = inst }, kind = ItsL3ButtonKind.Ghost, height = 28.dp)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            TagChip("${inst.ramMb} MB")
+                            TagChip("${inst.memoryMb} MB")
                             TagChip(TouchPresets.byId(inst.touchPresetId).name)
-                            if (inst.isolation) TagChip("目录隔离")
+                            if (inst.isolated) TagChip("目录隔离")
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ItsL3Button("启动", onClick = { vm.launchInstance(inst) }, icon = Icons.Default.PlayArrow, height = 32.dp, modifier = Modifier.weight(1f))
@@ -154,7 +154,7 @@ private fun CreateInstanceDialog(vm: MainViewModel, onDismiss: () -> Unit, onCre
     }
     LaunchedEffect(fabricLoaders) {
         if (loader == "fabric" && loaderVersion.isBlank() && fabricLoaders.isNotEmpty()) {
-            loaderVersion = fabricLoaders.firstOrNull { it.stable }?.version ?: fabricLoaders.first().version
+            loaderVersion = fabricLoaders.first()
         }
     }
 
@@ -189,7 +189,7 @@ private fun CreateInstanceDialog(vm: MainViewModel, onDismiss: () -> Unit, onCre
                         } else {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 fabricLoaders.take(10).forEach { lv ->
-                                    ItsL3Chip(lv.version, loaderVersion == lv.version) { loaderVersion = lv.version }
+                                    ItsL3Chip(lv, loaderVersion == lv) { loaderVersion = lv }
                                 }
                             }
                         }
@@ -222,9 +222,9 @@ private fun CreateInstanceDialog(vm: MainViewModel, onDismiss: () -> Unit, onCre
 @Composable
 private fun InstanceDetailDialog(
     vm: MainViewModel,
-    instance: InstanceConfig,
+    instance: InstanceItem,
     onDismiss: () -> Unit,
-    onRequestDelete: (InstanceConfig) -> Unit,
+    onRequestDelete: (InstanceItem) -> Unit,
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember(instance.id) { mutableStateOf(instance) }
@@ -259,16 +259,24 @@ private fun InstanceDetailDialog(
                                     ItsL3TextField(value = draft.jvmArgs, onValueChange = { draft = draft.copy(jvmArgs = it) }, label = "JVM 参数（可空）", modifier = Modifier.weight(1f))
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("内存：${draft.ramMb} MB", fontSize = 12.sp, color = ItsL3.secondaryText)
-                                    Slider(value = draft.ramMb.toFloat(), onValueChange = { draft = draft.copy(ramMb = (it.roundToInt() / 256) * 256) }, valueRange = 1024f..8192f, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), colors = SliderDefaults.colors(thumbColor = ItsL3.accent, activeTrackColor = ItsL3.accent))
+                                    Text("内存：${draft.memoryMb} MB", fontSize = 12.sp, color = ItsL3.secondaryText)
+                                    Slider(value = draft.memoryMb.toFloat(), onValueChange = { draft = draft.copy(memoryMb = (it.roundToInt() / 256) * 256) }, valueRange = 1024f..8192f, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), colors = SliderDefaults.colors(thumbColor = ItsL3.accent, activeTrackColor = ItsL3.accent))
                                     Text("目录隔离", fontSize = 12.sp, color = ItsL3.text)
-                                    Switch(checked = draft.isolation, onCheckedChange = { draft = draft.copy(isolation = it) }, colors = SwitchDefaults.colors(checkedTrackColor = ItsL3.accent))
+                                    Switch(checked = draft.isolated, onCheckedChange = { draft = draft.copy(isolated = it) }, colors = SwitchDefaults.colors(checkedTrackColor = ItsL3.accent))
                                 }
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TouchPresets.all().forEach { tp ->
                                         ItsL3Chip(tp.name, draft.touchPresetId == tp.id) { draft = draft.copy(touchPresetId = tp.id) }
                                     }
                                 }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("GC 模式", fontSize = 12.sp, color = ItsL3.secondaryText)
+                                    ItsL3Chip("自动", draft.gcMode == "auto") { draft = draft.copy(gcMode = "auto") }
+                                    ItsL3Chip("G1", draft.gcMode == "g1") { draft = draft.copy(gcMode = "g1") }
+                                    ItsL3Chip("ZGC", draft.gcMode == "zgc") { draft = draft.copy(gcMode = "zgc") }
+                                    ItsL3Chip("无", draft.gcMode == "none") { draft = draft.copy(gcMode = "none") }
+                                }
+                                ItsL3TextField(value = draft.serverAddress, onValueChange = { draft = draft.copy(serverAddress = it) }, label = "启动后自动进入服务器地址（host:port，可空）", modifier = Modifier.fillMaxWidth())
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     ItsL3Button("保存修改", onClick = { vm.updateInstance(draft); onDismiss() }, height = 32.dp)
                                     ItsL3Button("编辑触控布局…", onClick = { showTouchEditor = true }, kind = ItsL3ButtonKind.Secondary, height = 32.dp)
@@ -278,15 +286,27 @@ private fun InstanceDetailDialog(
                         }
                         1 -> {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ItsL3Button("从设备导入本地 Mod (.jar)", onClick = { modLauncher.launch(arrayOf("*/*")) }, kind = ItsL3ButtonKind.Secondary, height = 32.dp)
-                                if (mods.isEmpty()) Text("mods 目录暂无 Mod，可去「资源」页搜索 Modrinth 一键安装。", fontSize = 11.sp, color = ItsL3.mutedText)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ItsL3Button("导入本地 Mod (.jar)", onClick = { modLauncher.launch(arrayOf("*/*")) }, kind = ItsL3ButtonKind.Secondary, height = 32.dp)
+                                    ItsL3Button("检查 Mod 更新", onClick = { vm.checkModUpdates(draft) }, kind = ItsL3ButtonKind.Secondary, height = 32.dp)
+                                }
+                                if (mods.isEmpty()) Text("mods 目录暂无 Mod，可去「资源」页搜索 Modrinth / CurseForge 一键安装。", fontSize = 11.sp, color = ItsL3.mutedText)
                                 mods.forEach { m ->
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(m.fileName, fontSize = 12.sp, color = ItsL3.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(if (m.enabled) "已启用 · ${"%.1f".format(m.sizeBytes / 1048576.0)} MB" else "已禁用", fontSize = 10.sp, color = ItsL3.mutedText)
+                                            Text(m.file, fontSize = 12.sp, color = ItsL3.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                buildString {
+                                                    append(if (m.enabled) "已启用" else "已禁用")
+                                                    if (m.version.isNotBlank()) append(" · v${m.version}")
+                                                    append(" · ${"%.1f".format(m.size / 1048576.0)} MB")
+                                                    if (m.hasUpdate) append(" · 可更新到 ${m.updateVersion}")
+                                                },
+                                                fontSize = 10.sp, color = if (m.hasUpdate) ItsL3.accentText else ItsL3.mutedText,
+                                            )
                                         }
-                                        Switch(checked = m.enabled, onCheckedChange = { on -> vm.toggleMod(draft.id, m.fileName, on) }, colors = SwitchDefaults.colors(checkedTrackColor = ItsL3.accent))
+                                        Text("删除", color = ItsL3.danger, fontSize = 11.sp, modifier = Modifier.clickableNoRipple { vm.deleteMod(draft.id, m.file) }.padding(5.dp))
+                                        Switch(checked = m.enabled, onCheckedChange = { on -> vm.toggleMod(draft.id, m.file, on) }, colors = SwitchDefaults.colors(checkedTrackColor = ItsL3.accent))
                                     }
                                 }
                             }

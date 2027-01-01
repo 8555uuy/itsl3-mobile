@@ -6,34 +6,31 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.itsl3.mobile.AppPaths
-import com.itsl3.mobile.core.account.Account
-import com.itsl3.mobile.core.account.AccountRepository
-import com.itsl3.mobile.core.account.DeviceCodeInfo
-import com.itsl3.mobile.core.account.MicrosoftAuth
 import com.itsl3.mobile.core.download.DownloadSourceMode
 import com.itsl3.mobile.core.download.MinecraftDownloader
-import com.itsl3.mobile.core.instance.InstanceConfig
-import com.itsl3.mobile.core.instance.InstanceManager
-import com.itsl3.mobile.core.instance.ModFileInfo
-import com.itsl3.mobile.core.instance.MrpackImporter
-import com.itsl3.mobile.core.java.JavaRuntimeRule
-import com.itsl3.mobile.core.loader.FabricLoaderVersion
-import com.itsl3.mobile.core.loader.FabricSupport
-import com.itsl3.mobile.core.modrinth.ModrinthClient
-import com.itsl3.mobile.core.modrinth.ModrinthProject
 import com.itsl3.mobile.core.mojang.VersionManifestEntry
-import com.itsl3.mobile.core.plugin.PermissionReview
-import com.itsl3.mobile.core.plugin.PluginBridge
-import com.itsl3.mobile.core.plugin.PluginManifestInfo
 import com.itsl3.mobile.core.runtime.RuntimeComponent
-import com.itsl3.mobile.core.share.InstanceShareData
-import com.itsl3.mobile.core.share.ShareCodeCodec
 import com.itsl3.mobile.data.SettingsStore
+import com.itsl3.mobile.desktop.AuthService
+import com.itsl3.mobile.desktop.ContentItem
+import com.itsl3.mobile.desktop.ContentService
+import com.itsl3.mobile.desktop.ContentVersion
+import com.itsl3.mobile.desktop.DesktopAccount
+import com.itsl3.mobile.desktop.DesktopAccountStore
+import com.itsl3.mobile.desktop.DesktopPaths
+import com.itsl3.mobile.desktop.DownloadEngine
+import com.itsl3.mobile.desktop.GameRepairService
+import com.itsl3.mobile.desktop.InstanceExtraService
+import com.itsl3.mobile.desktop.InstanceItem
+import com.itsl3.mobile.desktop.InstanceRepository
+import com.itsl3.mobile.desktop.ModEntry
+import com.itsl3.mobile.desktop.ModService
+import com.itsl3.mobile.desktop.UpdateService
 import com.itsl3.mobile.runtime.AndroidGameRunner
 import com.itsl3.mobile.runtime.GameActivity
 import com.itsl3.mobile.runtime.JreRuntimeManager
 import com.itsl3.mobile.runtime.OkHttpTransport
+import com.itsl3.mobile.terracotta.TerracottaService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,34 +52,36 @@ data class AppTask(
 
 data class CrashSummary(val time: Long, val exitCode: Int, val summaries: List<String>)
 
-data class PluginReviewResult(
-    val info: PluginManifestInfo,
-    val review: PermissionReview,
-)
-
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val context: Context get() = getApplication()
     val transport = OkHttpTransport()
-    val mcRoot: File get() = AppPaths.mcRoot(context)
-    val instanceManager = InstanceManager(mcRoot)
-    val accountRepository = AccountRepository(File(mcRoot, "accounts.json"))
+    val desktopPaths = DesktopPaths(context).also { it.migrateLegacyIfNeeded() }
+    val mcRoot: File get() = desktopPaths.dataRoot
+    val repo = InstanceRepository(desktopPaths)
+    val accountStore = DesktopAccountStore(desktopPaths)
     val settings = SettingsStore(context)
     val jreManager = JreRuntimeManager(context, transport)
+    private val engine = DownloadEngine(transport.client)
+    private val installer = com.itsl3.mobile.desktop.VersionInstallService(context, desktopPaths, engine, jreManager)
+    private val content = ContentService(context, engine)
+    private val mods = ModService(desktopPaths, engine)
+    private val extras = InstanceExtraService(desktopPaths, repo, installer, engine)
+    private val repairer = GameRepairService(desktopPaths, engine)
+    val auth = AuthService(desktopPaths, accountStore, engine)
+    val updateService = UpdateService(desktopPaths, engine)
     private val downloader get() = MinecraftDownloader(mcRoot, transport, settings.sourceMode)
-    private val modrinth = ModrinthClient(transport)
-    private val fabricSupport = FabricSupport(transport)
 
-    private val _accounts = MutableStateFlow<List<Account>>(emptyList())
-    val accounts: StateFlow<List<Account>> = _accounts.asStateFlow()
+    private val _accounts = MutableStateFlow<List<DesktopAccount>>(emptyList())
+    val accounts: StateFlow<List<DesktopAccount>> = _accounts.asStateFlow()
 
-    private val _currentAccount = MutableStateFlow<Account?>(null)
-    val currentAccount: StateFlow<Account?> = _currentAccount.asStateFlow()
+    private val _currentAccount = MutableStateFlow<DesktopAccount?>(null)
+    val currentAccount: StateFlow<DesktopAccount?> = _currentAccount.asStateFlow()
 
-    private val _instances = MutableStateFlow<List<InstanceConfig>>(emptyList())
-    val instances: StateFlow<List<InstanceConfig>> = _instances.asStateFlow()
+    private val _instances = MutableStateFlow<List<InstanceItem>>(emptyList())
+    val instances: StateFlow<List<InstanceItem>> = _instances.asStateFlow()
 
-    private val _selectedInstance = MutableStateFlow<InstanceConfig?>(null)
-    val selectedInstance: StateFlow<InstanceConfig?> = _selectedInstance.asStateFlow()
+    private val _selectedInstance = MutableStateFlow<InstanceItem?>(null)
+    val selectedInstance: StateFlow<InstanceItem?> = _selectedInstance.asStateFlow()
 
     private val _tasks = MutableStateFlow<List<AppTask>>(emptyList())
     val tasks: StateFlow<List<AppTask>> = _tasks.asStateFlow()
@@ -96,8 +95,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _manifestVersions = MutableStateFlow<List<VersionManifestEntry>>(emptyList())
     val manifestVersions: StateFlow<List<VersionManifestEntry>> = _manifestVersions.asStateFlow()
 
-    private val _searchResults = MutableStateFlow<List<ModrinthProject>>(emptyList())
-    val searchResults: StateFlow<List<ModrinthProject>> = _searchResults.asStateFlow()
+    private val _searchResults = MutableStateFlow<List<ContentItem>>(emptyList())
+    val searchResults: StateFlow<List<ContentItem>> = _searchResults.asStateFlow()
 
     private val _searching = MutableStateFlow(false)
     val searching: StateFlow<Boolean> = _searching.asStateFlow()
@@ -105,43 +104,59 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
-    private val _deviceCode = MutableStateFlow<DeviceCodeInfo?>(null)
-    val deviceCode: StateFlow<DeviceCodeInfo?> = _deviceCode.asStateFlow()
+    private val _deviceCode = MutableStateFlow<String?>(null)
+    val deviceCode: StateFlow<String?> = _deviceCode.asStateFlow()
+
+    private val _deviceCodeUrl = MutableStateFlow("")
+    val deviceCodeUrl: StateFlow<String> = _deviceCodeUrl.asStateFlow()
 
     private val _msLoggingIn = MutableStateFlow(false)
     val msLoggingIn: StateFlow<Boolean> = _msLoggingIn.asStateFlow()
 
-    private val _fabricLoaders = MutableStateFlow<List<FabricLoaderVersion>>(emptyList())
-    val fabricLoaders: StateFlow<List<FabricLoaderVersion>> = _fabricLoaders.asStateFlow()
+    private val _fabricLoaders = MutableStateFlow<List<String>>(emptyList())
+    val fabricLoaders: StateFlow<List<String>> = _fabricLoaders.asStateFlow()
 
     private val _crashSummary = MutableStateFlow<CrashSummary?>(null)
     val crashSummary: StateFlow<CrashSummary?> = _crashSummary.asStateFlow()
 
-    private val _pluginReview = MutableStateFlow<PluginReviewResult?>(null)
-    val pluginReview: StateFlow<PluginReviewResult?> = _pluginReview.asStateFlow()
-
-    private val _instanceMods = MutableStateFlow<List<ModFileInfo>>(emptyList())
-    val instanceMods: StateFlow<List<ModFileInfo>> = _instanceMods.asStateFlow()
+    private val _instanceMods = MutableStateFlow<List<ModEntry>>(emptyList())
+    val instanceMods: StateFlow<List<ModEntry>> = _instanceMods.asStateFlow()
 
     private val _instanceVersionsOk = MutableStateFlow<Set<String>>(emptySet())
     val instanceVersionsOk: StateFlow<Set<String>> = _instanceVersionsOk.asStateFlow()
 
+    // 资源中心
+    private val _contentSource = MutableStateFlow("modrinth")
+    val contentSource: StateFlow<String> = _contentSource.asStateFlow()
+
+    // 应用内公告与更新
+    private val _announcements = MutableStateFlow<List<UpdateService.Announcement>>(emptyList())
+    val announcements: StateFlow<List<UpdateService.Announcement>> = _announcements.asStateFlow()
+
+    private val _latestUpdate = MutableStateFlow<UpdateService.UpdateManifest?>(null)
+    val latestUpdate: StateFlow<UpdateService.UpdateManifest?> = _latestUpdate.asStateFlow()
+
+    // 联机
+    val terracotta get() = TerracottaService
+
     init {
         runCatching { refreshAll() }.onFailure { android.util.Log.e("ItsL3", "init refresh failed", it) }
         runCatching { loadManifestQuietly() }.onFailure { android.util.Log.e("ItsL3", "manifest load failed", it) }
+        refreshAnnouncements()
+        checkUpdateQuietly()
     }
 
     fun refreshAll() {
-        _accounts.value = accountRepository.list()
-        _currentAccount.value = accountRepository.current()
-        val list = instanceManager.list()
+        accountStore.load()
+        _accounts.value = accountStore.list()
+        _currentAccount.value = accountStore.current()
+        val list = repo.list()
         _instances.value = list
         val selId = settings.selectedInstanceId
         _selectedInstance.value = list.firstOrNull { it.id == selId } ?: list.firstOrNull().also {
             settings.selectedInstanceId = it?.id
         }
         _installedJava.value = jreManager.installedJavaMajors()
-        _runtimeComponents.value = jreManager.componentManager.cachedCatalog()?.components ?: emptyList()
         refreshMods(_selectedInstance.value)
         refreshCrashReport()
         updateInstanceVersionsOk()
@@ -149,14 +164,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun updateInstanceVersionsOk() {
         val ok = mutableSetOf<String>()
-        val entries = _manifestVersions.value
         for (inst in _instances.value) {
-            val vDir = File(mcRoot, "versions/${inst.versionId}/${inst.versionId}.json")
-            val mc = inst.mcVersion.ifBlank { inst.versionId }
-            val mcJar = File(mcRoot, "versions/$mc/$mc.jar")
-            if (vDir.isFile || mcJar.isFile || entries.isNotEmpty()) {
-                if (mcJar.isFile || vDir.isFile) ok.add(inst.id)
-            }
+            val vDir = desktopPaths.versionJsonFile(inst.id)
+            val mc = inst.gameVersion.ifBlank { inst.id }
+            val mcJar = desktopPaths.versionJarFile(mc)
+            if (vDir.isFile || mcJar.isFile) ok.add(inst.id)
         }
         _instanceVersionsOk.value = ok
     }
@@ -181,49 +193,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeToast() { _toast.value = null }
     private fun toast(msg: String) { _toast.value = msg }
 
-    // ---------- 账号 ----------
+    /** core 的 DownloadSourceMode → 桌面同源服务字符串（official/mirror） */
+    private fun sm(): String = when (settings.sourceMode) {
+        com.itsl3.mobile.core.download.DownloadSourceMode.OFFICIAL -> "official"
+        else -> "mirror"
+    }
+
+    // ---------- 账号（accounts.json 与桌面互通） ----------
     fun addOfflineAccount(username: String) {
         val clean = username.trim()
-        if (clean.length !in 1..16 || !clean.all { it.isLetterOrDigit() || it == '_' }) {
+        if (!com.itsl3.mobile.corebridge.ItsL3Core.offlineIsValidName(clean)) {
             toast("离线用户名需为 1~16 位字母、数字或下划线")
             return
         }
-        val acc = AccountRepository.createOffline(clean)
-        accountRepository.save(acc, select = true)
+        val r = accountStore.addOffline(clean)
+        toast(if (r.isSuccess) "已创建并切换到离线账号 $clean" else "创建失败：${r.exceptionOrNull()?.message}")
         refreshAll()
-        toast("已创建并切换到离线账号 $clean")
     }
 
     fun selectAccount(id: String) {
-        accountRepository.select(id)
+        accountStore.setCurrent(id)
         refreshAll()
     }
 
     fun removeAccount(id: String) {
-        accountRepository.remove(id)
+        accountStore.remove(id)
         refreshAll()
     }
 
-    fun startMicrosoftLogin(clientId: String) {
-        val id = clientId.trim()
-        if (id.isBlank()) {
-            toast("请先填写支持设备码登录的 Azure 公共客户端 clientId")
-            return
-        }
-        settings.oauthClientId = id
+    /** 微软登录：直接复用桌面 kMsClientId，开箱即用，无需用户填 clientId */
+    fun startMicrosoftLogin(clientId: String = "") {
         if (_msLoggingIn.value) return
         _msLoggingIn.value = true
-        _deviceCode.value = null
         viewModelScope.launch {
             try {
-                val auth = MicrosoftAuth(transport, id)
-                val acc = auth.loginWithDeviceCode { code -> _deviceCode.value = code }
-                accountRepository.save(acc, select = true)
-                toast("微软账号 ${acc.username} 登录成功")
+                val session = auth.startMicrosoftLogin()
+                _deviceCode.value = session.userCode
+                _deviceCodeUrl.value = session.verificationUri
+                val acc = auth.pollAndCompleteMicrosoft(session) { msg -> _deviceCode.value = if (msg.done) null else _deviceCode.value }
+                toast("微软账号 ${acc.name} 登录成功")
             } catch (e: Exception) {
                 toast("微软登录未完成：${e.message ?: "已取消或超时"}")
             } finally {
                 _msLoggingIn.value = false
+                _deviceCode.value = null
                 refreshAll()
             }
         }
@@ -233,10 +246,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _deviceCode.value = null
     }
 
-    // ---------- 实例与下载 ----------
+    /** authlib-injector 外置登录 */
+    fun addExternalAccount(server: String, username: String, password: String) {
+        viewModelScope.launch {
+            try {
+                val acc = auth.authenticateExternal(server, username, password, "")
+                refreshAll()
+                toast("外置账号 ${acc.name} 登录成功（${acc.server}）")
+            } catch (e: Exception) {
+                toast("外置登录失败：${e.message}")
+            }
+        }
+    }
+
+    // ---------- 实例 ----------
     fun selectInstance(id: String) {
         settings.selectedInstanceId = id
-        _selectedInstance.value = instanceManager.get(id)
+        _selectedInstance.value = repo.get(id)
         refreshMods(_selectedInstance.value)
     }
 
@@ -267,7 +293,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ramMb: Int = settings.defaultRamMb,
         isolation: Boolean = true,
         touchPresetId: String = settings.touchPresetId,
-        onCreated: ((InstanceConfig) -> Unit)? = null,
+        onCreated: ((InstanceItem) -> Unit)? = null,
     ) {
         if (name.isBlank()) { toast("请填写实例名称"); return }
         if (mcVersion.isBlank()) { toast("请选择 MC 版本"); return }
@@ -275,56 +301,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         upsertTask(AppTask(taskId, "创建实例「$name」", 0f, "准备元数据"))
         viewModelScope.launch {
             try {
-                val versionId: String
-                if (loader.equals("fabric", ignoreCase = true)) {
-                    require(loaderVersion.isNotBlank()) { "未指定 Fabric Loader 版本" }
-                    versionId = "$mcVersion-fabric-$loaderVersion"
-                    val manifest = downloader.fetchManifest()
-                    val mcEntry = manifest.versions.firstOrNull { it.id == mcVersion }
-                        ?: throw IllegalStateException("版本清单找不到 MC $mcVersion")
-                    updateTask(taskId, progress = 0.05f, status = "下载 MC $mcVersion 基础文件")
-                    downloader.loadAndResolveSpec(mcEntry)
-                    updateTask(taskId, progress = 0.15f, status = "获取 Fabric $loaderVersion profile")
-                    val profile = fabricSupport.fetchProfile(mcVersion, loaderVersion)
-                    downloader.installVersion(versionId, profile, manifestEntryForParent = mcEntry) { p ->
-                        val r = if (p.totalTasks > 0) p.completedTasks.toFloat() / p.totalTasks else 0f
-                        updateTask(taskId, progress = 0.15f + 0.75f * r, status = "${p.stage} ${p.completedTasks}/${p.totalTasks}")
-                    }
+                val out = if (loader in listOf("fabric", "quilt", "forge", "neoforge") && loaderVersion.isNotBlank()) {
+                    updateTask(taskId, progress = 0.02f, status = "安装 $loader 加载器…")
+                    installer.installLoader(mcVersion, loader, loaderVersion, sm(), onProgress = { p, s ->
+                        updateTask(taskId, progress = 0.05f + 0.85f * p / 100f, status = s)
+                    })
                 } else {
-                    versionId = mcVersion
-                    val manifest = downloader.fetchManifest()
-                    val entry = manifest.versions.firstOrNull { it.id == mcVersion }
-                        ?: throw IllegalStateException("版本清单找不到 MC $mcVersion")
-                    val resolved = downloader.loadAndResolveSpec(entry)
-                    downloader.installResolvedSpec(resolved) { p ->
-                        val r = if (p.totalTasks > 0) p.completedTasks.toFloat() / p.totalTasks else 0f
-                        updateTask(taskId, progress = 0.05f + 0.85f * r, status = "${p.stage} ${p.completedTasks}/${p.totalTasks}")
+                    installer.installVanilla(mcVersion, sm()) { p, s ->
+                        updateTask(taskId, progress = 0.05f + 0.85f * p / 100f, status = s)
                     }
                 }
-
-                val created = instanceManager.create(
-                    name = name.trim(),
-                    versionId = versionId,
-                    loader = loader,
-                    loaderVersion = loaderVersion,
-                    ramMb = ramMb,
-                ).let { c ->
-                    instanceManager.save(
-                        c.copy(
-                            mcVersion = mcVersion,
-                            isolation = isolation,
-                            touchPresetId = touchPresetId,
-                        ),
-                    )
+                val versionId = out.versionId
+                val ini = com.itsl3.mobile.desktop.IniFile(desktopPaths.instanceConfigFile(versionId))
+                if (ini.get("instance/name").isEmpty()) {
+                    ini.put("instance/name", name.trim())
+                    ini.put("instance/isolated", isolation)
+                    ini.put("launch/memoryMb", ramMb)
+                    ini.put("touch/presetId", touchPresetId)
+                    ini.save()
                 }
-                settings.selectedInstanceId = created.id
+                settings.selectedInstanceId = versionId
                 updateTask(taskId, progress = 1f, status = "创建完成", done = true)
-                withContext(Dispatchers.Main) {
-                    refreshAll()
-                    selectInstance(created.id)
-                    toast("实例「${created.name}」已就绪，可直接启动")
-                    onCreated?.invoke(created)
-                }
+                refreshAll()
+                selectInstance(versionId)
+                toast("实例「$name」已就绪，可直接启动")
+                repo.get(versionId)?.let { onCreated?.invoke(it) }
             } catch (e: Exception) {
                 updateTask(taskId, status = "失败：${e.message}", failed = true)
                 toast("创建实例失败：${e.message}")
@@ -334,14 +335,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun createInstanceWithSpecificLoader(
         name: String, mcVersion: String, loader: String, loaderVersion: String, ramMb: Int, isolation: Boolean, touchPresetId: String,
-        onCreated: ((InstanceConfig) -> Unit)? = null,
+        onCreated: ((InstanceItem) -> Unit)? = null,
     ) = createInstance(name, mcVersion, loader, loaderVersion, ramMb, isolation, touchPresetId, onCreated)
 
-    fun launchInstance(instance: InstanceConfig) {
+    suspend fun listLoaderVersions(kind: String, gameVersion: String): List<String> =
+        installer.listLoaderVersions(kind, gameVersion)
+
+    fun loadFabricLoaders(mcVersion: String) {
+        viewModelScope.launch {
+            try {
+                _fabricLoaders.value = installer.listLoaderVersions("fabric", mcVersion)
+            } catch (e: Exception) {
+                toast("获取 Fabric Loader 失败：${e.message}")
+            }
+        }
+    }
+
+    fun launchInstance(instance: InstanceItem) {
         // 若尚未有账号，自动建立默认离线账号方便一键开玩
-        if (accountRepository.current() == null) {
-            val acc = AccountRepository.createOffline("Steve")
-            accountRepository.save(acc, select = true)
+        if (accountStore.current() == null) {
+            runCatching { accountStore.addOffline("Steve") }
         }
         refreshAll()
         settings.selectedInstanceId = instance.id
@@ -353,31 +366,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         context.startActivity(it)
     }
 
-    fun repairInstanceFiles(instance: InstanceConfig) {
+    fun repairInstanceFiles(instance: InstanceItem) {
         val taskId = "repair_${instance.id}"
-        upsertTask(AppTask(taskId, "检查并补齐「${instance.name}」文件", 0f, "读取本地元数据"))
+        upsertTask(AppTask(taskId, "检查并补齐「${instance.name}」文件", 0f, "按桌面规则构建任务清单"))
         viewModelScope.launch {
             try {
-                val mcVer = instance.mcVersion.ifBlank { instance.versionId }
-                val dl = downloader
-                val spec = if (instance.loader.equals("fabric", true) && instance.loaderVersion.isNotBlank()) {
-                    val manifest = dl.fetchManifest()
-                    val mcEntry = manifest.versions.firstOrNull { it.id == mcVer }
-                    if (mcEntry != null) dl.loadAndResolveSpec(mcEntry)
-                    val profile = fabricSupport.fetchProfile(mcVer, instance.loaderVersion)
-                    dl.resolveSpecFromJson(instance.versionId, profile)
-                } else {
-                    val manifest = dl.fetchManifest()
-                    val entry = manifest.versions.firstOrNull { it.id == mcVer } ?: throw IllegalStateException("找不到 MC $mcVer")
-                    dl.loadAndResolveSpec(entry)
-                }
-                dl.installResolvedSpec(spec) { p ->
-                    val r = if (p.totalTasks > 0) p.completedTasks.toFloat() / p.totalTasks else 0f
-                    updateTask(taskId, progress = r, status = "${p.stage} ${p.completedTasks}/${p.totalTasks}")
+                val report = repairer.repair(instance.id, sm()) { p, s ->
+                    updateTask(taskId, progress = p / 100f, status = s)
                 }
                 updateTask(taskId, progress = 1f, status = "校验与补齐完成", done = true)
                 refreshAll()
-                toast("「${instance.name}」游戏文件已检查并补齐")
+                toast("「${instance.name}」已补齐 ${report.repaired}/${report.total} 个文件，跳过 ${report.skipped}")
             } catch (e: Exception) {
                 updateTask(taskId, status = "失败：${e.message}", failed = true)
                 toast("补齐文件失败：${e.message}")
@@ -386,97 +385,171 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteInstance(id: String) {
-        instanceManager.delete(id)
-        refreshAll()
-        toast("实例已删除")
-    }
-
-    fun updateInstance(config: InstanceConfig) {
-        instanceManager.save(config)
+        val r = repo.deleteInstance(id)
+        toast(if (r.isSuccess) "实例已删除" else "删除失败：${r.exceptionOrNull()?.message}")
         refreshAll()
     }
 
-    fun refreshMods(instance: InstanceConfig?) {
-        _instanceMods.value = if (instance == null) emptyList() else instanceManager.listMods(instance.id)
+    fun toggleFavorite(id: String) {
+        repo.toggleFavorite(id)
+        refreshAll()
+    }
+
+    fun renameInstance(oldId: String, newName: String, onDone: (() -> Unit)? = null) {
+        val r = repo.renameInstance(oldId, newName)
+        toast(if (r.isSuccess) "已重命名为 ${r.getOrNull()}" else "重命名失败：${r.exceptionOrNull()?.message}")
+        refreshAll()
+        onDone?.invoke()
+    }
+
+    fun copyInstance(oldId: String, onDone: (() -> Unit)? = null) {
+        val r = repo.copyInstance(oldId)
+        toast(if (r.isSuccess) "已复制为 ${r.getOrNull()}" else "复制失败：${r.exceptionOrNull()?.message}")
+        refreshAll()
+        onDone?.invoke()
+    }
+
+    /** 保存实例设置（内存/JVM/隔离/GC/服务器地址/触控预设），与桌面 instance.ini 键一致 */
+    fun updateInstance(item: InstanceItem) {
+        repo.saveConfig(item.id, item.name, item.javaPath, item.memoryMb, item.accountId)
+        repo.saveExtras(item.id, mapOf(
+            "instance/isolated" to item.isolated,
+            "launch/jvmArgs" to item.jvmArgs,
+            "launch/gcMode" to item.gcMode,
+            "launch/serverAddress" to item.serverAddress,
+            "touch/presetId" to item.touchPresetId,
+        ))
+        refreshAll()
+    }
+
+    // ---------- Mod 管理（桌面同源） ----------
+    fun refreshMods(instance: InstanceItem?) {
+        if (instance == null) { _instanceMods.value = emptyList(); return }
+        viewModelScope.launch(Dispatchers.IO) {
+            _instanceMods.value = runCatching { mods.listMods(instance.id) }.getOrDefault(emptyList())
+        }
     }
 
     fun toggleMod(instanceId: String, fileName: String, enabled: Boolean) {
-        instanceManager.setModEnabled(instanceId, fileName, enabled)
-        refreshMods(instanceManager.get(instanceId))
+        mods.setModEnabled(instanceId, fileName, enabled)
+        refreshMods(repo.get(instanceId))
     }
 
-    fun importLocalMod(uri: Uri, instance: InstanceConfig) {
+    fun deleteMod(instanceId: String, fileName: String) {
+        mods.deleteMod(instanceId, fileName)
+        refreshMods(repo.get(instanceId))
+        toast("已删除 $fileName")
+    }
+
+    fun importLocalMod(uri: Uri, instance: InstanceItem) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val modsDir = File(instanceManager.gameDir(instance), "mods").apply { mkdirs() }
-                val name = displayNameOfUri(uri)?.let { if (it.endsWith(".jar")) it else "$it.jar" } ?: "mod_${System.currentTimeMillis()}.jar"
-                val safeName = name.replace(Regex("[/\\\\]"), "_")
-                context.contentResolver.openInputStream(uri)?.use { ins ->
-                    File(modsDir, safeName).outputStream().use { out -> ins.copyTo(out) }
-                } ?: throw IllegalStateException("无法读取所选文件")
-                withContext(Dispatchers.Main) { refreshMods(instance); toast("已导入 Mod：$safeName") }
+                val cache = File(context.cacheDir, "import_mod_${System.currentTimeMillis()}.jar")
+                context.contentResolver.openInputStream(uri)?.use { ins -> cache.outputStream().use { ins.copyTo(it) } }
+                    ?: throw IllegalStateException("无法读取所选文件")
+                val n = mods.installLocalModFiles(instance.id, listOf(cache.absolutePath))
+                cache.delete()
+                withContext(Dispatchers.Main) {
+                    refreshMods(instance)
+                    toast(if (n > 0) "已导入 Mod" else "导入失败：不是有效的 Mod jar")
+                }
             } catch (e: Exception) {
                 toast("导入 Mod 失败：${e.message}")
             }
         }
     }
 
-    fun importMrpack(uri: Uri) {
-        val taskId = "mrpack_${System.currentTimeMillis()}"
-        upsertTask(AppTask(taskId, "导入整合包 (.mrpack)", 0f, "读取整合包清单"))
+    /** Modrinth 批量更新检查（sha1 比对，与桌面 checkModUpdates 一致） */
+    fun checkModUpdates(instance: InstanceItem, onDone: ((Int, Int) -> Unit)? = null) {
         viewModelScope.launch {
             try {
-                val cacheMr = File(context.cacheDir, "import_${System.currentTimeMillis()}.mrpack")
+                val (updates, total) = mods.checkModUpdates(instance.id, instance.gameVersion, instance.loader, sm())
+                toast(if (updates > 0) "发现 $updates/$total 个可更新 Mod" else "全部 $total 个 Mod 均为最新")
+                onDone?.invoke(updates, total)
+            } catch (e: Exception) {
+                toast("检查更新失败：${e.message}")
+            }
+        }
+    }
+
+    fun updateInstanceMods(instance: InstanceItem, files: List<String> = emptyList()) {
+        val taskId = "modupd_${instance.id}"
+        upsertTask(AppTask(taskId, "更新「${instance.name}」的 Mod", 0f, "下载新版本"))
+        viewModelScope.launch {
+            try {
+                val (updated, _) = mods.updateMods(instance.id, files, sm())
+                updateTask(taskId, progress = 1f, status = "已更新 $updated 个 Mod", done = true)
+                refreshMods(instance)
+            } catch (e: Exception) {
+                updateTask(taskId, status = "失败：${e.message}", failed = true)
+            }
+        }
+    }
+
+    // ---------- 资源中心（Modrinth + CurseForge 双源 + 中文索引） ----------
+    fun setContentSource(source: String) {
+        _contentSource.value = source
+    }
+
+    fun searchMods(query: String, projectType: String = "mod") {
+        _searching.value = true
+        viewModelScope.launch {
+            try {
+                _searchResults.value = content.search(projectType, query, _contentSource.value, sm())
+            } catch (e: Exception) {
+                toast("搜索失败：${e.message}")
+            } finally {
+                _searching.value = false
+            }
+        }
+    }
+
+    fun installModToInstance(item: ContentItem, instance: InstanceItem) {
+        val taskId = "mod_${item.id}_${instance.id}"
+        upsertTask(AppTask(taskId, "安装「${item.title}」", 0f, "解析版本与前置依赖"))
+        viewModelScope.launch {
+            try {
+                val versions = content.fetchFilteredVersions(
+                    "mod", item, instance.gameVersion.ifBlank { instance.id },
+                    instance.loader, sm(),
+                )
+                val v = versions.firstOrNull() ?: throw IllegalStateException("没有适配 ${instance.gameVersion} / ${instance.loader} 的版本")
+                content.installModVersion(
+                    v, item.source == "curseforge",
+                    File(desktopPaths.instanceRunDir(instance.id), "mods"),
+                    instance.gameVersion, instance.loader, sm(),
+                    onProgress = { p, s -> updateTask(taskId, progress = p / 100f, status = s) },
+                )
+                updateTask(taskId, progress = 1f, status = "安装完成", done = true)
+                refreshMods(instance)
+                toast("「${item.title}」已安装到「${instance.name}」")
+            } catch (e: Exception) {
+                updateTask(taskId, status = "失败：${e.message}", failed = true)
+                toast("Mod 安装失败：${e.message}")
+            }
+        }
+    }
+
+    // ---------- 整合包（.mrpack / MCBBS / CurseForge zip，桌面同源） ----------
+    fun importMrpack(uri: Uri) {
+        val taskId = "pack_${System.currentTimeMillis()}"
+        upsertTask(AppTask(taskId, "导入整合包", 0f, "读取文件"))
+        viewModelScope.launch {
+            try {
+                val cache = File(context.cacheDir, "import_${System.currentTimeMillis()}.pack")
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { ins -> cacheMr.outputStream().use { ins.copyTo(it) } }
-                        ?: throw IllegalStateException("无法读取 .mrpack 文件")
+                    context.contentResolver.openInputStream(uri)?.use { ins -> cache.outputStream().use { ins.copyTo(it) } }
+                        ?: throw IllegalStateException("无法读取文件")
                 }
-                val importer = MrpackImporter(transport)
-                val plan = importer.inspect(cacheMr)
-                updateTask(taskId, progress = 0.1f, status = "整合包：${plan.name}（MC ${plan.gameVersion}）")
-
-                // 先安装基础 MC（和 Fabric）运行库与游戏文件
-                val loaderVer = plan.fabricLoaderVersion ?: ""
-                val loader = if (loaderVer.isNotBlank()) "fabric" else "vanilla"
-                val versionId = if (loaderVer.isNotBlank()) "${plan.gameVersion}-fabric-$loaderVer" else plan.gameVersion
-                val manifest = downloader.fetchManifest()
-                val mcEntry = manifest.versions.firstOrNull { it.id == plan.gameVersion }
-                    ?: throw IllegalStateException("找不到整合包要求的 MC 版本 ${plan.gameVersion}")
-                downloader.loadAndResolveSpec(mcEntry)
-                val spec = if (loader == "fabric") {
-                    val profile = fabricSupport.fetchProfile(plan.gameVersion, loaderVer)
-                    downloader.installVersion(versionId, profile, manifestEntryForParent = mcEntry) { p ->
-                        val r = if (p.totalTasks > 0) p.completedTasks.toFloat() / p.totalTasks else 0f
-                        updateTask(taskId, progress = 0.1f + 0.35f * r, status = "基础游戏：${p.stage} ${p.completedTasks}/${p.totalTasks}")
-                    }
-                } else {
-                    val resolved = downloader.loadAndResolveSpec(mcEntry)
-                    downloader.installResolvedSpec(resolved) { p ->
-                        val r = if (p.totalTasks > 0) p.completedTasks.toFloat() / p.totalTasks else 0f
-                        updateTask(taskId, progress = 0.1f + 0.35f * r, status = "基础游戏：${p.stage} ${p.completedTasks}/${p.totalTasks}")
-                    }
-                }
-
-                val inst = instanceManager.create(
-                    name = plan.name.ifBlank { "整合包 ${plan.gameVersion}" },
-                    versionId = versionId,
-                    loader = loader,
-                    loaderVersion = loaderVer,
-                    ramMb = (settings.defaultRamMb + 1024).coerceAtMost(8192),
-                ).let { c -> instanceManager.save(c.copy(mcVersion = plan.gameVersion)) }
-                val target = instanceManager.gameDir(inst)
-                target.mkdirs()
-                updateTask(taskId, progress = 0.5f, status = "下载整合包内 Mod 资源（共 ${plan.files.size} 个）")
-                importer.downloadPackFiles(plan, target) { done, total ->
-                    updateTask(taskId, progress = 0.5f + 0.35f * (if (total > 0) done.toFloat() / total else 1f), status = "整合包文件 $done/$total")
-                }
-                updateTask(taskId, progress = 0.88f, status = "解压整合包覆盖配置与资源")
-                withContext(Dispatchers.IO) { importer.extractOverrides(cacheMr, target) }
-                cacheMr.delete()
-                settings.selectedInstanceId = inst.id
+                val id = extras.importModpackZip(cache.absolutePath) { p, s ->
+                    updateTask(taskId, progress = p / 100f, status = s)
+                }.getOrThrow()
+                cache.delete()
+                settings.selectedInstanceId = id
                 updateTask(taskId, progress = 1f, status = "整合包安装完成", done = true)
                 refreshAll()
-                toast("整合包「${plan.name}」导入完成，可直接启动")
+                selectInstance(id)
+                toast("整合包导入完成，可直接启动")
             } catch (e: Exception) {
                 updateTask(taskId, status = "失败：${e.message}", failed = true)
                 toast("导入整合包失败：${e.message}")
@@ -484,66 +557,139 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadFabricLoaders(mcVersion: String) {
+    // ---------- 备份 / 存档 / 截图 / options ----------
+    fun listBackups(id: String) = extras.listBackups(id)
+    fun createBackup(id: String, label: String = "", onDone: (() -> Unit)? = null) {
         viewModelScope.launch {
-            try {
-                val list = fabricSupport.listLoaders(mcVersion)
-                _fabricLoaders.value = list
-                toast("找到 ${list.size} 个适用于 $mcVersion 的 Fabric Loader")
-            } catch (e: Exception) {
-                toast("获取 Fabric Loader 失败：${e.message}")
+            val r = extras.createBackup(id, label)
+            toast(if (r.isSuccess) "备份完成：${r.getOrNull()?.name}" else "备份失败：${r.exceptionOrNull()?.message}")
+            onDone?.invoke()
+        }
+    }
+    fun restoreBackup(id: String, fileName: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            val b = extras.listBackups(id).firstOrNull { it.name == fileName }
+            if (b == null) { toast("找不到备份 $fileName"); return@launch }
+            val r = extras.restoreBackup(id, b.path)
+            toast(if (r.isSuccess) "已还原 $fileName" else "还原失败：${r.exceptionOrNull()?.message}")
+            onDone?.invoke()
+        }
+    }
+    fun deleteBackup(fileName: String) { extras.deleteBackup(fileName) }
+
+    fun listSaves(id: String) = extras.listSaves(id)
+    fun deleteSave(id: String, dirName: String, onDone: (() -> Unit)? = null) {
+        extras.deleteSave(id, dirName)
+        onDone?.invoke()
+    }
+    fun listScreenshots(id: String) = extras.listScreenshots(id)
+    fun readOptions(id: String) = extras.readOptions(id)
+    fun writeOptions(id: String, values: Map<String, String>) = extras.writeOptions(id, values)
+
+    // ---------- 外部实例扫描导入 ----------
+    fun scanExternalGames(root: String) = extras.scanExternalGames(root)
+    fun importExternalGame(versionDir: String, gameRoot: String, link: Boolean, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = extras.importExternalGame(versionDir, gameRoot, link)
+            withContext(Dispatchers.Main) {
+                toast(if (r.isSuccess) "已导入 ${r.getOrNull()}" else "导入失败：${r.exceptionOrNull()?.message}")
+                refreshAll()
+                onDone?.invoke()
             }
         }
     }
 
-    // ---------- Modrinth ----------
-    fun searchMods(query: String, projectType: String = "mod") {
-        if (query.isBlank() && projectType == "mod") {
-            // 允许空关键词获取热门榜单
-        }
-        _searching.value = true
-        viewModelScope.launch {
-            try {
-                _searchResults.value = modrinth.search(query, projectType, limit = 25)
-            } catch (e: Exception) {
-                toast("Modrinth 搜索失败：${e.message}")
-            } finally {
-                _searching.value = false
-            }
-        }
-    }
+    // ---------- 分享码 ----------
+    fun exportShareCode(instance: InstanceItem): String = runCatching { extras.encodeShareCode(instance.id) }
+        .getOrElse { "分享码生成失败：${it.message}" }
 
-    fun installModToInstance(project: ModrinthProject, instance: InstanceConfig) {
-        val mcVer = instance.mcVersion.ifBlank { instance.versionId.substringBefore("-fabric-") }
-        val loader = if (instance.loader.equals("fabric", true)) "fabric" else null
-        val taskId = "mod_${project.projectId}_${instance.id}"
-        upsertTask(AppTask(taskId, "安装 Mod「${project.title}」", 0f, "解析版本与前置依赖"))
+    fun importShareCode(code: String) {
+        val taskId = "share_${System.currentTimeMillis()}"
+        upsertTask(AppTask(taskId, "按分享码创建实例", 0f, "解析分享码"))
         viewModelScope.launch {
             try {
-                val resolved = modrinth.resolveWithDependencies(project.projectId, mcVer, loader)
-                if (resolved.isEmpty()) throw IllegalStateException("未找到适配 MC $mcVer ${loader ?: "vanilla"} 的文件版本")
-                val modsDir = File(instanceManager.gameDir(instance), "mods").apply { mkdirs() }
-                val okResolved = resolved.filter { r ->
-                    val extOk = r.file.filename.endsWith(".jar") || r.file.filename.endsWith(".zip")
-                    extOk
-                }
-                val targetList = if (okResolved.isNotEmpty()) okResolved else resolved
-                for ((idx, r) in targetList.withIndex()) {
-                    val dest = File(modsDir, r.file.filename)
-                    modrinth.downloadVerified(r.file, dest) { got, total ->
-                        val fileRatio = if (total > 0) got.toFloat() / total else 0f
-                        val overall = (idx + fileRatio) / targetList.size
-                        updateTask(taskId, progress = overall, status = "下载 ${r.file.filename}（${idx + 1}/${targetList.size}）")
-                    }
-                }
-                updateTask(taskId, progress = 1f, status = "已安装 ${targetList.size} 个 jar（含前置依赖）", done = true)
-                refreshMods(instance)
-                toast("「${project.title}」及依赖已安装到「${instance.name}」")
+                val id = extras.createInstanceFromShare(code, onProgress = { p, s ->
+                    updateTask(taskId, progress = p / 100f, status = s)
+                }).getOrThrow()
+                settings.selectedInstanceId = id
+                updateTask(taskId, progress = 1f, status = "创建完成", done = true)
+                refreshAll()
+                selectInstance(id)
             } catch (e: Exception) {
                 updateTask(taskId, status = "失败：${e.message}", failed = true)
-                toast("Mod 安装失败：${e.message}")
+                toast("分享码无效：${e.message}")
             }
         }
+    }
+
+    // ---------- 应用内更新与公告 ----------
+    fun refreshAnnouncements() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _announcements.value = runCatching { updateService.fetchAnnouncements() }.getOrDefault(emptyList())
+        }
+    }
+
+    private fun checkUpdateQuietly() {
+        viewModelScope.launch {
+            _latestUpdate.value = updateService.checkUpdate().getOrNull()
+        }
+    }
+
+    fun checkUpdateNow() {
+        viewModelScope.launch {
+            try {
+                val m = updateService.checkUpdate().getOrNull()
+                _latestUpdate.value = m
+                toast(if (m == null) "检查更新失败：无法连接更新源" else if (m.version > updateService.currentVersion()) "发现新版本 v${m.version}" else "已是最新版本 v${updateService.currentVersion()}")
+            } catch (e: Exception) {
+                toast("检查更新失败：${e.message}")
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val m = _latestUpdate.value ?: return
+        val taskId = "update_${m.version}"
+        upsertTask(AppTask(taskId, "下载更新 v${m.version}", 0f, "准备下载"))
+        viewModelScope.launch {
+            try {
+                val apk = updateService.downloadApk(m) { p, s ->
+                    updateTask(taskId, progress = p / 100f, status = s)
+                }.getOrThrow()
+                updateTask(taskId, progress = 1f, status = "下载完成，等待安装", done = true)
+                updateService.installApk(context, apk)
+            } catch (e: Exception) {
+                updateTask(taskId, status = "失败：${e.message}", failed = true)
+                toast("更新下载失败：${e.message}")
+            }
+        }
+    }
+
+    // ---------- 联机（陶瓦 Terracotta） ----------
+    fun tcInitialize() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = TerracottaService.initialize(context)
+            if (r.isFailure) toast("联机初始化失败：${r.exceptionOrNull()?.message}")
+        }
+    }
+
+    fun tcHost(room: String, player: String) {
+        viewModelScope.launch {
+            val ok = TerracottaService.host(context, room, player)
+            if (!ok) toast("创建房间失败：陶瓦当前不在待机状态，请稍后重试")
+        }
+    }
+
+    fun tcJoin(room: String, player: String) {
+        viewModelScope.launch {
+            if (room.isBlank()) { toast("请输入房间码"); return@launch }
+            val ok = TerracottaService.join(context, room, player)
+            if (!ok) toast("加入房间失败：房间码格式不正确，或当前不在待机状态")
+        }
+    }
+
+    fun tcBackToWaiting() {
+        viewModelScope.launch { TerracottaService.backToWaiting(context) }
     }
 
     // ---------- JRE 运行时 ----------
@@ -576,55 +722,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------- 分享码与插件预留桥 ----------
-    fun exportShareCode(instance: InstanceConfig): String {
-        val mods = instanceManager.listMods(instance.id).map {
-            com.itsl3.mobile.core.share.ShareMod(file = it.fileName, name = it.modIdGuess, version = "")
-        }
-        return ShareCodeCodec.encode(
-            InstanceShareData(
-                name = instance.name,
-                mcVersion = instance.mcVersion.ifBlank { instance.versionId },
-                loader = instance.loader,
-                loaderVersion = instance.loaderVersion,
-                ramMb = instance.ramMb,
-                jvmArgs = instance.jvmArgs,
-                touch = instance.touchPresetId,
-                mods = mods,
-            ),
-        )
-    }
-
-    fun importShareCode(code: String) {
-        try {
-            val data = ShareCodeCodec.decode(code)
-            toast("正在按分享码创建「${data.name}」…")
-            createInstance(
-                name = data.name, mcVersion = data.mcVersion, loader = data.loader,
-                loaderVersion = data.loaderVersion, ramMb = data.ramMb,
-                touchPresetId = data.touch.ifBlank { settings.touchPresetId },
-            )
-        } catch (e: Exception) {
-            toast("分享码无效：${e.message}")
-        }
-    }
-
-    fun reviewPluginPack(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val f = File(context.cacheDir, "review_plugin.itslpack")
-                context.contentResolver.openInputStream(uri)?.use { ins -> f.outputStream().use { ins.copyTo(it) } }
-                    ?: throw IllegalStateException("无法读取插件包")
-                val info = PluginBridge.readFromItslpack(f)
-                val review = PluginBridge.reviewPermissions(info.permissions)
-                _pluginReview.value = PluginReviewResult(info, review)
-            } catch (e: Exception) {
-                toast("插件包解析失败：${e.message}")
-            }
-        }
-    }
-
-    fun clearPluginReview() { _pluginReview.value = null }
+    // ---------- 插件（本轮未启用运行时，保留桥接占位） ----------
+    fun reviewPluginPack(uri: Uri) { toast("插件系统将在后续版本开放") }
+    fun clearPluginReview() {}
 
     // ---------- 工具 ----------
     fun clearFinishedTasks() {
@@ -652,13 +752,5 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ) else t
             }
         }
-    }
-
-    private fun displayNameOfUri(uri: Uri): String? {
-        return runCatching {
-            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            }
-        }.getOrNull()
     }
 }
