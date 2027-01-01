@@ -1,0 +1,12 @@
+{
+  "version": "0.3.0",
+  "tag": "v0.3.0",
+  "publishedAt": "2027-01-01",
+  "notes": "手机版与电脑版功能全部对齐：全新「下载」页（版本下载/Mod/光影/整合包 + 版本详情页，四加载器探测、三种下载源）；新增诊断（离线崩溃分析）、提问题、任务中心、账号与完整设置页；首页公告卡片与启动公告提醒；2027 新年祝福公告同步上线。",
+  "pageUrl": "https://github.com/8555uuy/itsl3-mobile/releases/tag/v0.3.0",
+  "downloadUrl": "https://github.com/8555uuy/itsl3-mobile/releases/download/v0.3.0/itsl3-0.3.0-arm64.apk",
+  "sha256": "4f2ab369e55c5621e6799150185e6ac4a54cf5099100e2e0985f0918f7d01652",
+  "signature": "Vo4jaFJl0wUA0uMXfY+RKBmmLR5U1BCbJYnH/W3iTANvl2ctzppMCJrOHapGntR1KLFJy5RzDZHgFX5k5qURCg==",
+  "size": 60178437,
+  "mandatory": false
+}

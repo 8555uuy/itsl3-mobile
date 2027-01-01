@@ -506,6 +506,7 @@ class ContentService(private val context: Context, private val engine: DownloadE
         onProgress: (Int, String) -> Unit = { _, _ -> },
         depth: Int = 0,
         seenProjects: MutableSet<Long> = mutableSetOf(),
+        installDependencies: Boolean = true,
     ): File {
         require(depth < 8) { "依赖嵌套过深，已中止" }
         targetModDir.mkdirs()
@@ -534,7 +535,7 @@ class ContentService(private val context: Context, private val engine: DownloadE
         }
         val file = result.getOrElse { throw it }
 
-        if (isCurseForge && depth < 4) {
+        if (isCurseForge && installDependencies && depth < 4) {
             val deps = v.dependencies
             for (i in 0 until deps.length()) {
                 val d = deps.optJSONObject(i) ?: continue

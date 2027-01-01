@@ -29,6 +29,8 @@ import com.itsl3.mobile.viewmodel.MainViewModel
 
 @Composable
 fun HomePage(vm: MainViewModel, onNavigateTab: (Int) -> Unit) {
+    var showAllAnnouncements by remember { mutableStateOf(false) }
+    val announcements by vm.announcements.collectAsState()
     val account by vm.currentAccount.collectAsState()
     val instances by vm.instances.collectAsState()
     val selected by vm.selectedInstance.collectAsState()
@@ -81,7 +83,7 @@ fun HomePage(vm: MainViewModel, onNavigateTab: (Int) -> Unit) {
                         Text("一键安装经典 1.20.1（Java 17、Mod 生态最成熟），或自选 MC 版本 / Fabric / 导入整合包。", fontSize = 12.sp, color = ItsL3.secondaryText)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ItsL3Button("一键创建并安装 1.20.1", onClick = { vm.createInstance("我的生存", "1.20.1", "vanilla") }, icon = Icons.Default.Download, height = 44.dp, modifier = Modifier.weight(1.3f))
-                            ItsL3Button("自选版本 / 整合包", onClick = { onNavigateTab(1) }, kind = ItsL3ButtonKind.Secondary, height = 44.dp, modifier = Modifier.weight(1f))
+                            ItsL3Button("去「下载」选版本", onClick = { onNavigateTab(2) }, kind = ItsL3ButtonKind.Secondary, height = 44.dp, modifier = Modifier.weight(1f))
                         }
                     } else {
                         Text(inst.name, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = ItsL3.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -134,15 +136,27 @@ fun HomePage(vm: MainViewModel, onNavigateTab: (Int) -> Unit) {
                             fontSize = 11.sp, color = ItsL3.mutedText,
                         )
                     }
-                    ItsL3Button("账号", onClick = { onNavigateTab(5) }, kind = ItsL3ButtonKind.Secondary, height = 30.dp)
+                    ItsL3Button("账号", onClick = { onNavigateTab(4) }, kind = ItsL3ButtonKind.Secondary, height = 30.dp)
+                }
+            }
+
+            if (announcements.isNotEmpty()) {
+                ItsL3Card(Modifier.fillMaxWidth(), padding = 12.dp, onClick = { showAllAnnouncements = true }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("公告", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ItsL3.text, modifier = Modifier.weight(1f))
+                            Text("查看全部（${announcements.size}）", fontSize = 10.sp, color = ItsL3.accentText)
+                        }
+                        com.itsl3.mobile.ui.AnnouncementCard(announcements.first(), maxLines = 3)
+                    }
                 }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickTile("新建实例", "原版 / Fabric", Icons.Default.AddBox, Modifier.weight(1f)) { onNavigateTab(1) }
-                QuickTile("Mod 资源", "Modrinth 搜索", Icons.Default.Extension, Modifier.weight(1f)) { onNavigateTab(2) }
+                QuickTile("下载版本", "版本 / 加载器", Icons.Default.Download, Modifier.weight(1f)) { onNavigateTab(2) }
                 QuickTile("联机大厅", "陶瓦组网开黑", Icons.Default.Group, Modifier.weight(1f)) { onNavigateTab(3) }
-                QuickTile("Java 环境", "JRE 8/17/21", Icons.Default.Memory, Modifier.weight(1f)) { onNavigateTab(4) }
+                QuickTile("诊断日志", "离线分析崩溃", Icons.Default.MonitorHeart, Modifier.weight(1f)) { onNavigateTab(5) }
             }
 
             val c = crash
@@ -158,6 +172,10 @@ fun HomePage(vm: MainViewModel, onNavigateTab: (Int) -> Unit) {
                 }
             }
         }
+    }
+
+    if (showAllAnnouncements) {
+        com.itsl3.mobile.ui.AnnouncementsDialog(vm, announcements, onDismiss = { showAllAnnouncements = false })
     }
 }
 
